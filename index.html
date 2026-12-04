@@ -85,7 +85,7 @@ h2{font-size:1.15rem;margin:26px 0 10px}
 </head>
 <body>
 <div class="wrap">
-  <div class="top"><h1 id="title">Hôm nay</h1><button class="heart" id="theme" aria-label="Đổi giao diện sáng/tối">◐</button></div>
+  <div class="top"><h1 id="title">Hôm nay</h1><span class="sg"><button class="heart" id="sync" aria-label="Đồng bộ giữa các máy">☁️</button><button class="heart" id="theme" aria-label="Đổi giao diện sáng/tối">◐</button></span></div>
   <input class="search" id="q" type="search" placeholder="Tìm ứng dụng" aria-label="Tìm ứng dụng">
   <div class="tabs" id="tabs" role="group" aria-label="Danh mục"></div>
   <div class="sortrow" id="sortrow"><span class="sg"><label for="sort">Sắp xếp</label><select id="sort"><option value="">Mặc định</option><option value="r">Đánh giá cao</option><option value="n">Tên A–Z</option><option value="s">Nhẹ nhất</option></select></span><span class="sg"><label for="age">Độ tuổi</label><select id="age"><option value="">Tất cả</option><option value="4">Từ 4+</option><option value="9">Đến 9+</option><option value="12">Đến 12+</option></select></span></div>
@@ -102,6 +102,7 @@ h2{font-size:1.15rem;margin:26px 0 10px}
   <button id="nMe"><i>☺</i>Hồ sơ</button>
 </nav>
 <div class="sheet" id="sheet"><div class="card" id="card" role="dialog" aria-modal="true"></div></div>
+<div class="sheet" id="syncdlg"><div class="card" role="dialog" aria-modal="true" aria-label="Đồng bộ giữa các máy"><button class="close" id="syx" aria-label="Đóng">✕</button><h2 style="margin-top:0">Đồng bộ giữa các máy</h2><p>Dùng chung dữ liệu trên mọi máy, không cần đăng nhập claude.ai. Dữ liệu lưu trên Firebase của chính bạn.</p><div class="rvf"><input id="syu" placeholder="https://ten-du-an-default-rtdb.firebaseio.com" aria-label="Địa chỉ Firebase" autocomplete="off"></div><div class="rvf"><input id="syc" placeholder="Mã đồng bộ (8–40 chữ/số)" aria-label="Mã đồng bộ" autocomplete="off"><button class="get" id="syg">Tạo mã</button></div><div class="rvf"><button class="get on" id="sys">Lưu &amp; bật</button><button class="get" id="syd">Tắt</button></div><p id="syst"></p><p>Trên máy khác: nhập cùng địa chỉ và cùng mã. Ai biết mã đều đọc/ghi được dữ liệu, hãy giữ kín. Khi hai máy sửa cùng lúc, bản mới hơn thắng.</p></div></div>
 <div class="toast" id="toast"></div>
 <div class="run" id="run" hidden></div>
 <script>
@@ -211,32 +212,41 @@ $("sort").addEventListener("change",e=>{st.sort=e.target.value;render()});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"){$("sheet").classList.remove("open");closeRun()}});
 const L=(k,d)=>{try{const v=localStorage.getItem("appstore-"+k);return v?JSON.parse(v):d}catch(e){return d}};
 const S=(k,v)=>{try{localStorage.setItem("appstore-"+k,JSON.stringify(v))}catch(e){}};
-let tmr=null,unsubLB=null,LB=null,U=null,UID=null,CAN=null;
-const ready=(async()=>{try{if(!window.claude)return;const r=await Promise.all([claude.use('db'),claude.use('user')]);LB=r[0];U=r[1];if(U){UID=await U.id();if(UID)CAN=await U.can('data.write')}}catch(e){}})();
+let tmr=null,unsubLB=null;
+/* ====== BẢNG XẾP HẠNG CHUNG (không cần đăng nhập claude.ai) ======
+   Dán địa chỉ Firebase Realtime Database của bạn vào LB_URL, ví dụ:
+   const LB_URL='https://ten-du-an-default-rtdb.firebaseio.com';
+   Để trống = bảng chỉ lưu trên máy người chơi. */
+const LB_URL=(()=>{try{return(JSON.parse(localStorage.getItem('appstore-sync')||'{}').url||'').trim()}catch(e){return ''}})();
+const uid=(()=>{let u=L('uid','');if(!u){u=((window.crypto&&crypto.randomUUID)?crypto.randomUUID():Date.now()+Math.random().toString(36).slice(2)).replace(/[^a-zA-Z0-9]/g,'').slice(0,24);S('uid',u)}return u})();
+const lbUrl=p=>LB_URL.replace(/\/+$/,'')+'/'+p+'.json';
 function localScore(g,sc){if(!(sc>0))return;const k='lb-'+g,a=L(k,[]);a.push({n:L('nick','')||'Bạn',s:sc});a.sort((x,y)=>y.s-x.s);S(k,a.slice(0,10));if(window.__lbRefresh)window.__lbRefresh(g)}
+function nickBox(box,list){const f=document.createElement('div');f.className='rvf';f.innerHTML='<input maxlength="20" placeholder="Biệt danh của bạn" aria-label="Biệt danh">';const inp=f.firstChild;inp.value=L('nick','')||'';inp.oninput=()=>S('nick',inp.value.trim()||'Bạn');box.insertBefore(f,list)}
+function rowsTo(list,rows,unit,meId){list.textContent='';rows.forEach((r,i)=>{const d=document.createElement('div'),x=document.createElement('b'),n=document.createElement('span'),c=document.createElement('b');d.className='mr';x.textContent=(i+1)+'.';n.textContent=(r.n||'Bạn')+(meId&&r.id===meId?' (bạn)':'');c.textContent=r.s+' '+unit;d.append(x,n,c);list.appendChild(d)})}
 function localLB(box,list,g,unit){
-  box.querySelector('p').textContent='Bảng này chỉ lưu trên máy bạn. Bảng chung cho mọi người cần đăng nhập claude.ai.';
-  const f=document.createElement('div');f.className='rvf';f.innerHTML='<input maxlength="20" placeholder="Biệt danh của bạn" aria-label="Biệt danh">';
-  const inp=f.firstChild;inp.value=L('nick','')||'';inp.oninput=()=>S('nick',inp.value.trim()||'Bạn');box.insertBefore(f,list);
-  const draw=()=>{const a=L('lb-'+g,[]);list.textContent='';if(!a.length){list.textContent='Chưa có điểm nào. Chơi một ván để lên bảng!';return}
-    a.forEach((r,i)=>{const d=document.createElement('div'),x=document.createElement('b'),n=document.createElement('span'),c=document.createElement('b');d.className='mr';x.textContent=(i+1)+'.';n.textContent=r.n||'Bạn';c.textContent=r.s+' '+unit;d.append(x,n,c);list.appendChild(d)})};
+  box.querySelector('p').textContent='Bảng này chỉ lưu trên máy bạn.';
+  nickBox(box,list);
+  const draw=()=>{const a=L('lb-'+g,[]);if(!a.length){list.textContent='Chưa có điểm nào. Chơi một ván để lên bảng!';return}rowsTo(list,a,unit)};
   window.__lbRefresh=gg=>{if(gg===g&&list.isConnected)draw()};draw()}
-async function submitScore(g,sc){localScore(g,sc);await ready;if(!LB||!UID||CAN===false||!(sc>0))return;sc=Math.min(Math.floor(sc),1000);try{const ref=LB.doc('lb-'+g+'/'+UID),s=await ref.get();if(s.exists&&(s.data().s||0)>=sc)return;await ref.set({s:sc,t:Date.now()});toast('Kỷ lục mới! Đã lên bảng xếp hạng')}catch(e){if(e&&e.code==='invalid_argument')CAN=false}}
+async function submitScore(g,sc){localScore(g,sc);if(!LB_URL||!(sc>0))return;sc=Math.min(Math.floor(sc),1000);
+  try{const u=lbUrl('lb-'+g+'/'+uid),r=await fetch(u),o=r.ok?await r.json():null;if(o&&o.s>=sc)return;
+    const w=await fetch(u,{method:'PUT',body:JSON.stringify({s:sc,n:(L('nick','')||'Ẩn danh').slice(0,20),t:Date.now()})});
+    if(w.ok){toast('Kỷ lục mới! Đã lên bảng xếp hạng');if(window.__lbRefresh)window.__lbRefresh(g)}}catch(e){}}
 async function showLB(el,g,unit){
   if(unsubLB){unsubLB();unsubLB=null}
-  const box=document.createElement('div');box.className='lbx';box.innerHTML='<h2>Bảng xếp hạng</h2><p class="mu">Tên hiển thị là tên tài khoản claude.ai của bạn. Điểm do máy mỗi người gửi lên nên không chống gian lận được.</p><div class="lbl" aria-live="polite">Đang tải…</div>';el.appendChild(box);
-  const list=box.querySelector('.lbl');await ready;
-  if(!LB||!UID){localLB(box,list,g,unit);return}
-  if(CAN===false)box.querySelector('p').textContent+=' Bạn chỉ có quyền xem, chưa ghi được điểm.';
-  const to=setTimeout(()=>{list.textContent='Chưa tải được bảng xếp hạng. Kiểm tra kết nối.'},10000);
-  const un=LB.collection('lb-'+g).orderBy('s','desc').limit(10).onSnapshot(async snap=>{clearTimeout(to);
-    const rows=snap.docs.map(d=>({id:d.id,s:d.data().s})).filter(r=>typeof r.s==='number');
-    if(!rows.length){list.textContent='Chưa có ai trên bảng. Hãy là người đầu tiên!';return}
-    let ps={};try{ps=await U.profiles(rows.map(r=>r.id))}catch(e){}
-    list.textContent='';
-    rows.forEach((r,i)=>{const p=ps[r.id]||{},d=document.createElement('div'),a=document.createElement('b'),n=document.createElement('span'),c=document.createElement('b');d.className='mr';a.textContent=(i+1)+'.';n.textContent=(r.id===UID||p.isMe)?'Bạn':(p.name||'Ẩn danh');c.textContent=r.s+' '+unit;d.append(a,n,c);list.appendChild(d)})
-  },e=>{clearTimeout(to);list.textContent='Không tải được bảng xếp hạng ('+((e&&e.code)||'lỗi')+').'});
-  if(el.isConnected)unsubLB=un;else un()}
+  const box=document.createElement('div');box.className='lbx';box.innerHTML='<h2>Bảng xếp hạng</h2><p class="mu"></p><div class="lbl" aria-live="polite">Đang tải…</div>';el.appendChild(box);
+  const list=box.querySelector('.lbl');
+  if(!LB_URL){localLB(box,list,g,unit);return}
+  box.querySelector('p').textContent='Bảng chung cho mọi người, không cần đăng nhập. Điểm do máy mỗi người gửi lên nên không chống gian lận được.';
+  nickBox(box,list);
+  let t=null;
+  const load=async()=>{if(!list.isConnected){clearInterval(t);return}
+    try{const r=await fetch(lbUrl('lb-'+g));if(!r.ok)throw new Error(r.status);const o=(await r.json())||{};
+      const rows=Object.entries(o).filter(([k,v])=>v&&typeof v.s==='number').map(([k,v])=>({id:k,s:v.s,n:String(v.n||'Ẩn danh').slice(0,20)})).sort((a,b)=>b.s-a.s).slice(0,10);
+      if(!rows.length){list.textContent='Chưa có ai trên bảng. Hãy là người đầu tiên!';return}
+      rowsTo(list,rows,unit,uid)}catch(e){list.textContent='Chưa tải được bảng xếp hạng. Kiểm tra kết nối.'}};
+  window.__lbRefresh=gg=>{if(gg===g)load()};
+  load();t=setInterval(load,10000);unsubLB=()=>clearInterval(t)}
 function closeRun(){if(unsubLB){unsubLB();unsubLB=null}clearInterval(tmr);tmr=null;document.onkeydown=null;$("run").hidden=true;$("run").innerHTML=""}
 function openApp(id){const a=APPS.find(x=>x.id===id),r=$("run");
   r.innerHTML=`<div class="rh" style="background:linear-gradient(145deg,${a.g[0]},${a.g[1]})"><button class="close" id="rx" aria-label="Đóng ứng dụng" style="float:none">✕</button><b>${a.e} ${a.n}</b></div><div class="rb" id="rb"></div>`;
@@ -343,6 +353,42 @@ try{st.name=localStorage.getItem("appstore-name")||""}catch(e){}
 $("age").addEventListener("change",e=>{st.age=e.target.value;render()});
 $("nMe").onclick=()=>{st.tab="me";render()};
 render();
+
+/* ====== ĐỒNG BỘ GIỮA CÁC MÁY (không cần đăng nhập) ====== */
+(function(){
+const CK='appstore-sync',cfg=()=>{try{return JSON.parse(localStorage.getItem(CK)||'{}')}catch(e){return{}}};
+const skip=k=>!k.startsWith('appstore-')||['appstore-sync','appstore-uid','appstore-sync-t','appstore-local-t','appstore-theme'].includes(k)||k.startsWith('appstore-lb-');
+const snap=()=>{const d={};for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(!skip(k))d[k]=localStorage.getItem(k)}return d};
+const url=()=>{const c=cfg();return c.url&&c.code?c.url.replace(/\/+$/,'')+'/sync-'+c.code+'.json':''};
+const raw=Storage.prototype.setItem,num=k=>+localStorage.getItem(k)||0;
+let applying=false,pt=null,busy=false,msg='';
+const setMsg=t=>{msg=t;const e=$('syst');if(e)e.textContent=t};
+Storage.prototype.setItem=function(k,v){raw.call(this,k,v);if(this===localStorage&&!applying&&!skip(k)){raw.call(localStorage,'appstore-local-t',String(Date.now()));if(url()){clearTimeout(pt);pt=setTimeout(sync,1500)}}};
+async function sync(){const u=url();if(!u||busy)return;busy=true;
+  try{const r=await fetch(u);if(!r.ok)throw new Error(r.status);const o=await r.json(),lt=num('appstore-local-t'),st0=num('appstore-sync-t');
+    if(o&&typeof o.t==='number'&&o.d&&o.t>lt&&o.t>st0){applying=true;
+      const keep=new Set(Object.keys(o.d));for(const k of Object.keys(snap()))if(!keep.has(k))localStorage.removeItem(k);
+      for(const k of keep)if(!skip(k)&&typeof o.d[k]==='string')raw.call(localStorage,k,o.d[k]);
+      raw.call(localStorage,'appstore-sync-t',String(o.t));raw.call(localStorage,'appstore-local-t',String(o.t));applying=false;
+      if($('run').hidden&&!$('sheet').classList.contains('open')&&!$('syncdlg').classList.contains('open'))location.reload();else toast('Có dữ liệu mới, hãy tải lại trang');
+      setMsg('Đã nhận dữ liệu mới từ máy khác.')}
+    else if(lt>st0||!o){const t=lt||Date.now();const w=await fetch(u,{method:'PUT',body:JSON.stringify({t,d:snap()})});if(!w.ok)throw new Error(w.status);raw.call(localStorage,'appstore-sync-t',String(t));raw.call(localStorage,'appstore-local-t',String(t));setMsg('Đã đồng bộ lúc '+new Date().toLocaleTimeString('vi-VN'))}
+    else setMsg('Đã khớp với máy khác lúc '+new Date().toLocaleTimeString('vi-VN'))
+  }catch(e){applying=false;setMsg('Chưa đồng bộ được. Kiểm tra mạng, địa chỉ Firebase và rule.')}
+  busy=false}
+const dlg=$('syncdlg'),open=()=>{const c=cfg();$('syu').value=c.url||'';$('syc').value=c.code||'';setMsg(url()?(msg||'Đang bật đồng bộ.'):'Chưa bật.');dlg.classList.add('open')};
+$('sync').onclick=open;$('syx').onclick=()=>dlg.classList.remove('open');
+dlg.addEventListener('click',e=>{if(e.target===dlg)dlg.classList.remove('open')});
+$('syg').onclick=()=>{const b=new Uint8Array(12);crypto.getRandomValues(b);$('syc').value=[...b].map(x=>(x%36).toString(36)).join('')};
+$('sys').onclick=()=>{const u=$('syu').value.trim(),c=$('syc').value.trim();
+  if(!/^https:\/\/[^\s\/]+\.[^\s]*$/.test(u))return setMsg('Địa chỉ phải bắt đầu bằng https://');
+  if(!/^[A-Za-z0-9]{8,40}$/.test(c))return setMsg('Mã gồm 8–40 chữ hoặc số, không dấu.');
+  raw.call(localStorage,CK,JSON.stringify({url:u.replace(/\/+$/,''),code:c}));location.reload()};
+$('syd').onclick=()=>{localStorage.removeItem(CK);location.reload()};
+document.addEventListener('keydown',e=>{if(e.key==='Escape')dlg.classList.remove('open')});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});
+if(url()){sync();setInterval(sync,15000)}
+})();
 </script>
 </body>
 </html>
